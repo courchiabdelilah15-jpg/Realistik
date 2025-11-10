@@ -1,0 +1,203 @@
+```lua
+local screenW, screenH = guiGetScreenSize()
+local GUI = {}
+local vehiclesData = {}
+local GUIVisible = false
+
+function createGUI()
+    GUI.mainWindow = guiCreateWindow(screenW*0.3, screenH*0.3, screenW*0.4, screenH*0.4, "نظام إدارة المركبات المتقدم", false)
+    guiWindowSetSizable(GUI.mainWindow, false)
+    guiSetVisible(GUI.mainWindow, false)
+    
+    GUI.tabPanel = guiCreateTabPanel(0.02, 0.05, 0.96, 0.93, true, GUI.mainWindow)
+    
+    createPurchaseTab()
+    createMyVehiclesTab()
+    createSettingsTab()
+    createControls()
+end
+
+function createPurchaseTab()
+    GUI.purchaseTab = guiCreateTab("الشراء", GUI.tabPanel)
+    
+    GUI.vehiclesGrid = guiCreateGridList(0.02, 0.02, 0.96, 0.65, true, GUI.purchaseTab)
+    guiGridListAddColumn(GUI.vehiclesGrid, "المركبة", 0.3)
+    guiGridListAddColumn(GUI.vehiclesGrid, "السعر", 0.2)
+    guiGridListAddColumn(GUI.vehiclesGrid, "النوع", 0.25)
+    guiGridListAddColumn(GUI.vehiclesGrid, "الحالة", 0.2)
+    
+    GUI.selectedInfo = guiCreateLabel(0.02, 0.68, 0.96, 0.1, "اختر مركبة", true, GUI.purchaseTab)
+    guiLabelSetHorizontalAlign(GUI.selectedInfo, "center", true)
+    
+    GUI.buyButton = guiCreateButton(0.02, 0.78, 0.96, 0.08, "شراء المركبة", true, GUI.purchaseTab)
+    addEventHandler("onClientGUIClick", GUI.buyButton, buyVehicle, false)
+    
+    GUI.statusText = guiCreateLabel(0.02, 0.88, 0.96, 0.1, "جاهز", true, GUI.purchaseTab)
+    guiLabelSetHorizontalAlign(GUI.statusText, "center", true)
+    guiSetFont(GUI.statusText, "default-bold-small")
+end
+
+function createMyVehiclesTab()
+    GUI.myVehiclesTab = guiCreateTab("مركباتي", GUI.tabPanel)
+    
+    GUI.ownedGrid = guiCreateGridList(0.02, 0.02, 0.96, 0.75, true, GUI.myVehiclesTab)
+    guiGridListAddColumn(GUI.ownedGrid, "المركبة", 0.4)
+    guiGridListAddColumn(GUI.ownedGrid, "تاريخ الشراء", 0.3)
+    guiGridListAddColumn(GUI.ownedGrid, "الحالة", 0.25)
+    
+    GUI.spawnBtn = guiCreateButton(0.02, 0.78, 0.48, 0.08, "إستدعاء", true, GUI.myVehiclesTab)
+    GUI.sellBtn = guiCreateButton(0.51, 0.78, 0.47, 0.08, "بيع", true, GUI.myVehiclesTab)
+    
+    addEventHandler("onClientGUIClick", GUI.spawnBtn, spawnVehicle, false)
+    addEventHandler("onClientGUIClick", GUI.sellBtn, sellVehicle, false)
+end
+
+function createSettingsTab()
+    GUI.settingsTab = guiCreateTab("الإعدادات", GUI.tabPanel)
+    
+    GUI.stealth = guiCreateCheckBox(0.02, 0.02, 0.96, 0.08, "وضع التخفي", false, true, GUI.settingsTab)
+    GUI.autoClose = guiCreateCheckBox(0.02, 0.12, 0.96, 0.08, "إغلاق تلقائي", true, true, GUI.settingsTab)
+    GUI.sounds = guiCreateCheckBox(0.02, 0.22, 0.96, 0.08, "الأصوات", true, true, GUI.settingsTab)
+    
+    GUI.scaleSlider = guiCreateSlider(0.02, 0.35, 0.96, 0.08, "الحجم: 100%", true, GUI.settingsTab)
+    guiSliderSetRange(GUI.scaleSlider, 50, 150)
+    guiSliderSetValue(GUI.scaleSlider, 100)
+    addEventHandler("onClientGUIScroll", GUI.scaleSlider, changeScale)
+end
+
+function createControls()
+    GUI.refreshBtn = guiCreateButton(0.65, 0.01, 0.15, 0.04, "تحديث", true, GUI.mainWindow)
+    addEventHandler("onClientGUIClick", GUI.refreshBtn, refreshData, false)
+    
+    GUI.closeBtn = guiCreateButton(0.81, 0.01, 0.18, 0.04, "إغلاق", true, GUI.mainWindow)
+    addEventHandler("onClientGUIClick", GUI.closeBtn, toggleGUI, false)
+end
+
+function toggleGUI()
+    GUIVisible = not GUIVisible
+    guiSetVisible(GUI.mainWindow, GUIVisible)
+    showCursor(GUIVisible)
+    
+    if GUIVisible then
+        refreshData()
+        guiSetInputMode("no_binds")
+        playSound("open")
+    else
+        playSound("close")
+    end
+end
+
+function buyVehicle()
+    local selected = guiGridListGetSelectedItem(GUI.vehiclesGrid)
+    if selected == -1 then
+        showMsg("اختر مركبة")
+        return
+    end
+    
+    local vehicleName = guiGridListGetItemText(GUI.vehiclesGrid, selected, 1)
+    guiSetText(GUI.statusText, "جاري المعالجة...")
+    guiSetEnabled(GUI.buyButton, false)
+    
+    triggerServerEvent("onPurchaseVehicle", localPlayer, vehicleName, 0)
+    playSound("purchase")
+end
+
+function refreshData()
+    guiGridListClear(GUI.vehiclesGrid)
+    guiGridListClear(GUI.ownedGrid)
+    
+    for i, vehicle in ipairs(vehiclesData.available) do
+        local row = guiGridListAddRow(GUI.vehiclesGrid)
+        guiGridListSetItemText(GUI.vehiclesGrid, row, 1, vehicle.name, false, false)
+        guiGridListSetItemText(GUI.vehiclesGrid, row, 2, "$" .. vehicle.price, false, false)
+        guiGridListSetItemText(GUI.vehiclesGrid, row, 3, vehicle.type, false, false)
+        guiGridListSetItemText(GUI.vehiclesGrid, row, 4, vehicle.status, false, false)
+    end
+    
+    for i, vehicle in ipairs(vehiclesData.owned) do
+        local row = guiGridListAddRow(GUI.ownedGrid)
+        guiGridListSetItemText(GUI.ownedGrid, row, 1, vehicle.name, false, false)
+        guiGridListSetItemText(GUI.ownedGrid, row, 2, vehicle.date, false, false)
+        guiGridListSetItemText(GUI.ownedGrid, row, 3, vehicle.status, false, false)
+    end
+    
+    guiSetText(GUI.statusText, "تم التحديث - " .. #vehiclesData.available .. " مركبة")
+end
+
+function showMsg(message)
+    outputChatBox(" " .. message, 255, 255, 255, true)
+    guiSetText(GUI.statusText, message)
+end
+
+function playSound(soundType)
+    if not guiCheckBoxGetSelected(GUI.sounds) then return end
+    
+    local sounds = {
+        open = "sounds/open.wav",
+        close = "sounds/close.wav", 
+        purchase = "sounds/purchase.wav",
+        error = "sounds/error.wav"
+    }
+    
+    if sounds[soundType] then
+        playSound(sounds[soundType])
+    end
+end
+
+function changeScale()
+    local scaleValue = guiSliderGetValue(GUI.scaleSlider) / 100
+    guiSetText(GUI.scaleSlider, "الحجم: " .. math.floor(scaleValue * 100) .. "%")
+    
+    guiSetSize(GUI.mainWindow, screenW*0.4*scaleValue, screenH*0.4*scaleValue, false)
+    guiSetPosition(GUI.mainWindow, screenW*0.3 - (screenW*0.4*(scaleValue-1))/2, screenH*0.3 - (screenH*0.4*(scaleValue-1))/2, false)
+end
+
+function spawnVehicle()
+    local selected = guiGridListGetSelectedItem(GUI.ownedGrid)
+    if selected ~= -1 then
+        local vehicleName = guiGridListGetItemText(GUI.ownedGrid, selected, 1)
+        triggerServerEvent("onSpawnVehicle", localPlayer, vehicleName)
+    end
+end
+
+function sellVehicle()
+    local selected = guiGridListGetSelectedItem(GUI.ownedGrid)
+    if selected ~= -1 then
+        local vehicleName = guiGridListGetItemText(GUI.ownedGrid, selected, 1)
+        triggerServerEvent("onSellVehicle", localPlayer, vehicleName)
+    end
+end
+
+addEvent("onPurchaseResult", true)
+addEventHandler("onPurchaseResult", resourceRoot, 
+    function(success, msg, vehicleName)
+        guiSetEnabled(GUI.buyButton, true)
+        
+        if success then
+            showMsg("تم الشراء: " .. vehicleName)
+            if guiCheckBoxGetSelected(GUI.autoClose) then
+                setTimer(toggleGUI, 2000, 1)
+            end
+        else
+            showMsg("فشل: " .. msg)
+            playSound("error")
+        end
+    end
+)
+
+addEvent("onDataUpdate", true)
+addEventHandler("onDataUpdate", resourceRoot,
+    function(data)
+        vehiclesData = data
+        refreshData()
+    end
+)
+
+bindKey("F7", "down", toggleGUI)
+
+addEventHandler("onClientResourceStart", resourceRoot,
+    function()
+        createGUI()
+        showMsg("جاهز - F7 لفتح الواجهة")
+    end
+)
